@@ -115,6 +115,8 @@ extern uint32_t    g_ConversationHistorySaveInterval;
 // Prompt Templates
 // --------------------------------------------
 extern std::string g_RandomChatterPromptTemplate;
+extern std::string g_RandomChatterPromptHistoryTemplate;
+extern std::string g_RandomChatterPromptHistoryLineTemplate;
 extern std::vector<std::string> g_RandomChatterPromptVariations;
 extern std::vector<std::string> g_RandomChatterQuestionVariations;
 extern std::string g_EventChatterPromptTemplate;
@@ -164,9 +166,10 @@ extern std::mutex   g_ConversationHistoryMutex;
 extern time_t       g_LastHistorySaveTime;
 
 // --------------------------------------------
-// Blacklist: Prefixes for Commands (not chat)
+// Blacklist: Prefixes for Commands (not chat) and Words
 // --------------------------------------------
 extern std::vector<std::string> g_BlacklistCommands;
+extern std::vector<std::string> g_BlacklistWords;
 
 // --------------------------------------------
 // Think Mode (see mod-ollama-chat_capability.h)
@@ -485,6 +488,9 @@ void LoadOllamaChatConfig();
 void LoadBotPersonalityList();
 void LoadBotConversationHistoryFromDB();
 void LoadPersonalityTemplatesFromDB();
+
+void EraseBotPersonality(uint64 guid);
+void EraseAllBotsPersonalities();
 
 // --------------------------------------------
 // Declaration of the configuration WorldScript.

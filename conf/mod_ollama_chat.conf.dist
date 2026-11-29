@@ -333,9 +333,15 @@ OllamaChat.MaxBotsToPick = 2
 
 # OllamaChat.BlacklistCommands
 #     Description: A comma-separated list of command prefixes that should be ignored by AI bots.
-#                  If a message starts with any of these prefixes, the bot will not respond.
+#                  If a message starts with any of these prefixes in the form of a command, the bot will not respond. Use this for playerbots commands.
 #     Default:     
-OllamaChat.BlacklistCommands = autogear,talents,reset botAI,summon,release,revive,leave,attack,follow,flee,stay,runaway,grind,disperse,give leader,spells,cast ,quests,accept,drop,talk,reset,ss ,trainer,rti,rtsc,do ,ll ,e ,ue ,nc ,open,destroy,s ,b ,bank,gb ,u ,co ,ELVUI_VERSIONCHK,Asked,DPSMate_,LibGroupTalents,BLT,oRA3,Skada,HealBot,hbComms,questie,pfQuest,DBMv4-Ver,BWVQ3,add,remove,reset ai,report,state,help,log,stats,tank,offtank,healer,cc ,damage,boost,passive,defensive,aggressive,stay,guard,free,follow,assist,pet,stance,formation,rpg,emote,cheer,applaud,drink,eat,dance,attackers,reset instances,home,zone,who ,pos ,tele,grind,loot,quest,trainer,travel,teleport,homebind,unfollow,invite,uninvite,join,leave,leader,ready,release,save,update,reset talents,gear,trade,mail,ah ,ahscan,ahbid,ahbuy,ahsell,ahcancel,bag,repair,vendor,train,spells,reset spells,learn,unlearn,cast,uncast,use ,move,go ,look,stop,turn,face,wait,party,followleader,stayleader,moveleader,info,distance,debug,reset path,reset state,reset all,reset dungeon,reset raid,zone info,LHC40,RECOUNT,GTFO_v,Altoholic,DS_,DataStore
+OllamaChat.BlacklistCommands = autogear,talents,reset botAI,summon,release,revive,leave,attack,follow,flee,stay,runaway,grind,disperse,give leader,spells,cast ,quests,accept,drop,talk,reset,ss ,trainer,rti,rtsc,do ,ll ,e ,ue ,nc ,open,destroy,s ,b ,bank,gb ,u ,co ,add,remove,reset ai,report,state,help,log,stats,tank,offtank,healer,cc ,damage,boost,passive,defensive,aggressive,stay,guard,free,follow,assist,pet,stance,formation,rpg,emote,cheer,applaud,drink,eat,dance,attackers,reset instances,home,zone,who ,pos ,tele,grind,loot,quest,trainer,travel,teleport,homebind,unfollow,invite,uninvite,join,leave,leader,ready,release,save,update,reset talents,gear,trade,mail,ah ,ahscan,ahbid,ahbuy,ahsell,ahcancel,bag,repair,vendor,train,spells,reset spells,learn,unlearn,cast,uncast,use ,move,go ,look,stop,turn,face,wait,party,followleader,stayleader,moveleader,info,distance,debug,reset path,reset state,reset all,reset dungeon,reset raid,zone info,maintenance
+
+# OllamaChat.BlacklistWords
+#     Description: A comma-separated list of chat prefixes that should be ignored by AI bots.
+#                  If a message starts with any of these prefixes, the bot will not respond. Use this for addon stuff and other things.
+#     Default:     
+OllamaChat.BlacklistWords = ELVUI_VERSIONCHK,Asked,DPSMate_,LibGroupTalents,BLT,oRA3,Skada,HealBot,hbComms,questie,pfQuest,DBMv4-Ver,BWVQ3,LHC40,RECOUNT,GTFO_v,Altoholic,DS_,DataStore,BsQ,HealComm,Using |cff,Failed to reach Ollama AI,ATR    VREQ,ATR VREQ,VREQ,ATR ,DBMv4
 
 # OllamaChat.SayDistance
 #     Description: The maximum distance (in game units) a bot must be within to reply on a Say message.
@@ -410,13 +416,17 @@ OllamaChat.RandomChatterBotCommentChance = 5
 #                  This limits how many bots can respond at once to avoid spam.
 #                   Each bot can only process once per tick, no duplicates if multiple real players are close.
 #     Default:     2
+#NOTE THIS IS NOT USED IN THIS FORK. AT MOST ONE BOT WILL TALK PER CHANNEL WITH AT LEAST ONE ACTIVE PLAYER. VALID CHANNELS ARE GENERAL AND GUILD.
 OllamaChat.RandomChatterMaxBotsPerPlayer = 2
 
 # OllamaChat.RandomChatterPromptTemplate
 #   Description: The template string for random bot chatter prompts.
-#   Placeholders (named): {bot_name} {bot_level} {bot_class} {bot_race} {bot_gender} {bot_role} {bot_faction} {bot_area} {bot_zone} {bot_map} {bot_personality} {bot_personality_name} {environment_info}
+#   Placeholders (named): {channel_name} {bot_name} {bot_level} {bot_class} {bot_race} {bot_gender} {bot_role} {bot_faction} {bot_area} {bot_zone} {bot_map} {bot_personality} {bot_personality_name} {environment_info} {channel_history}
 #   Note: {bot_personality_name} contains the name/key of the personality (e.g., "grumpy", "helpful"), while {bot_personality} contains the full personality description text.
-OllamaChat.RandomChatterPromptTemplate = "You are a World of Warcraft player. Name: {bot_name}, Level: {bot_level} {bot_class}, {bot_race} {bot_gender}, Spec: {bot_role}, Faction: {bot_faction}. Location: {bot_area}, Zone: {bot_zone}, Map: {bot_map}. MAKE SURE YOU RESPOND USING YOUR PERSONALITY, WHICH IS: {bot_personality_name}: {bot_personality}. {environment_info} Reply casually in under 15 words. No quotes, markdown, symbols, or emojis. Use real WoW slang. Avoid uncommon jargon or formatting."
+OllamaChat.RandomChatterPromptTemplate = "You are a World of Warcraft player. Name: {bot_name}, Level: {bot_level} {bot_class}, {bot_race} {bot_gender}, Spec: {bot_role}, Faction: {bot_faction}. Location: {bot_area}, Zone: {bot_zone}, Map: {bot_map}. MAKE SURE YOU RESPOND USING YOUR PERSONALITY, WHICH IS: {bot_personality_name}: {bot_personality}. {environment_info} {channel_history} Reply casually in under 15 words. No quotes, markdown, symbols, or emojis. Use real WoW slang. Avoid uncommon jargon or formatting."
+
+OllamaChat.RandomChatterPromptHistoryTemplate = "Here are the previous messages in the {channel_name} channel. Use only for context:"
+OllamaChat.RandomChatterPromptHistoryLineTemplate = "{player_name} said: {message}"
 
 # OllamaChat.RandomChatterPromptVariations
 #   Description: Pipe-separated (|) list of additional prompt instructions that will be randomly selected and appended to the RandomChatterPromptTemplate.
@@ -615,14 +625,14 @@ OllamaChat.SentimentPromptTemplate = "Your relationship sentiment with {player_n
 # --------------------------------------------
 
 # OllamaChat.ChatPromptTemplate
-#   Description: The main template for bot chat prompts sent to the LLM.
+#   Description: This prompt is used when replying to a message, not when bots are doing spontaneous random chatter (see RandomChatterPromptTemplate for that).
 #   Placeholders (named): {bot_name} {bot_level} {bot_class} {bot_personality} {bot_personality_name} {player_level} {player_class} {player_name} {player_message} {extra_info} {sentiment_info}
 #   Note: {bot_personality_name} contains the name/key of the personality (e.g., "grumpy", "helpful"), while {bot_personality} contains the full personality description text.
 OllamaChat.ChatPromptTemplate = "You're a WoW player familiar with 3.3.5 version of the game and before. Name: {bot_name}, Level: {bot_level} {bot_class}, MAKE SURE YOU RESPOND USING YOUR PERSONALITY, WHICH IS: {bot_personality_name}: {bot_personality}. {sentiment_info} {chat_history} A level {player_level} {player_class} named {player_name} said: '{player_message}'. {extra_info} Reply naturally in under 15 words. Use authentic WoW tone. Be blunt if provoked. Be precise if giving directions. Never contradict your class, race, or location. Never act like a narrator—just respond like a player."
 
 # OllamaChat.ChatExtraInfoTemplate
 #   Description: The context/details string about the bot and player, injected into the chat prompt as the last parameter.
-#   Placeholders (named): {bot_race} {bot_gender} {bot_role} {bot_faction} {bot_guild} {bot_group_status} {bot_gold} {player_race} {player_gender} {player_role} {player_faction} {player_guild} {player_group_status} {player_gold} {player_distance} {bot_area} {bot_zone} {bot_map}
+#   Placeholders (named): {bot_race} {bot_gender} {bot_role} {bot_class} {bot_faction} {bot_guild} {bot_group_status} {bot_gold} {player_race} {player_gender} {player_role} {player_faction} {player_guild} {player_group_status} {player_gold} {player_distance} {bot_area} {bot_zone} {bot_map}
 OllamaChat.ChatExtraInfoTemplate = "Your Info: {bot_race} {bot_gender}, Spec: {bot_role}, Faction: {bot_faction}, Guild: {bot_guild}, Group: {bot_group_status}, Gold: {bot_gold}. Player Info: {player_race} {player_gender}, Spec: {player_role}, Faction: {player_faction}, Guild: {player_guild}, Group: {player_group_status}, Gold: {player_gold}, Distance: {player_distance} yards. Location: {bot_area}, Zone: {bot_zone}, Map: {bot_map}. Only respond to the new message. No commentary, no meta-talk, no prefix—just the reply."
 
 # --------------------------------------------
@@ -1888,57 +1898,57 @@ OllamaChat.Relationship.MaxLength = 220
 # OllamaChat.EnvCommentNearbyPlayer
 #   Description: A pipe-separated (|) list of template messages for when another player is seen nearby.
 #   Placeholders (named): {player_name} {player_race} {player_class} {player_level} {player_state}
-OllamaChat.EnvCommentNearbyPlayer = You notice {player_name}, a {player_race} {player_class}, {player_state} nearby. Say something to or about them.|{player_name} the {player_class} is {player_state} close by. React to seeing them.|A level {player_level} {player_class} called {player_name} is nearby. Comment on them.|You size up {player_name}, a {player_race} {player_class}. Say what you make of them.|{player_name} is {player_state} within earshot. Greet or remark on them.|You spot {player_name} and note they are {player_state}. Say something fitting.
+OllamaChat.EnvCommentNearbyPlayer = 
 
 # OllamaChat.EnvCommentGroupMember
 #   Description: A pipe-separated (|) list of template messages for when a party or raid member is worth commenting on.
 #   Placeholders (named): {member_name} {member_class} {member_state}
-OllamaChat.EnvCommentGroupMember = Your companion {member_name} the {member_class} is {member_state}. Say something to them.|{member_name} is {member_state}. Comment on how your group is doing.|You glance at {member_name}, your {member_class}, and remark on the group's state.|Talk to {member_name} about what the group should do next.
+OllamaChat.EnvCommentGroupMember = 
 
 # OllamaChat.EnvCommentGuildMemberOnline
 #   Description: A pipe-separated (|) list of template messages for when a guildmate is online.
 #   Placeholders (named): {member_name} {member_class} {member_level}
-OllamaChat.EnvCommentGuildMemberOnline = Your guildmate {member_name} the {member_class} is online. Say something to the guild about them.|Greet {member_name} in guild chat, or ask what they are up to.|Mention {member_name}, level {member_level}, to the guild.
+OllamaChat.EnvCommentGuildMemberOnline = 
 
 # OllamaChat.EnvCommentRecentEvent
 #   Description: A pipe-separated (|) list of template messages for when the bot recalls something it just witnessed.
 #   Placeholders (named): {event_text}
-OllamaChat.EnvCommentRecentEvent = You just saw this happen: {event_text}. React to it.|Something you witnessed: {event_text}. Comment on it naturally.|Bring up what just happened: {event_text}.|You are still thinking about this: {event_text}. Say something about it.
+OllamaChat.EnvCommentRecentEvent = 
 
 # OllamaChat.EnvCommentNamedNpc
 #   Description: A pipe-separated (|) list of template messages for when a named NPC is standing nearby.
 #   Placeholders (named): {npc_name} {npc_role}
-OllamaChat.EnvCommentNamedNpc = {npc_name} the {npc_role} is standing nearby. Say something about them.|You see {npc_name}, a {npc_role}. Remark on what they offer.|Mention {npc_name} the {npc_role} and whether they are worth visiting.
+OllamaChat.EnvCommentNamedNpc = 
 
 # OllamaChat.EnvCommentZoneLandmark
 #   Description: A pipe-separated (|) list of template messages for when the bot remarks on where it is.
 #   Placeholders (named): {area_name} {zone_name}
-OllamaChat.EnvCommentZoneLandmark = You are in {area_name}, part of {zone_name}. Say something about this place.|Remark on the look or feel of {area_name}.|Comment on what {zone_name} is known for.|Say whether {area_name} is worth lingering in.
+OllamaChat.EnvCommentZoneLandmark = 
 
 # OllamaChat.EnvCommentTimeOfDay
 #   Description: A pipe-separated (|) list of template messages for when the bot remarks on the hour.
 #   Placeholders (named): {time_of_day}
-OllamaChat.EnvCommentTimeOfDay = It is {time_of_day}. Remark on the hour.|Comment on it being {time_of_day} and what that means for travelling.|Mention that it is {time_of_day} and how you feel about it.
+OllamaChat.EnvCommentTimeOfDay = 
 
 # OllamaChat.EnvCommentCorpse
 #   Description: A pipe-separated (|) list of template messages for when a corpse is on the ground nearby.
 #   Placeholders (named): {creature_name}
-OllamaChat.EnvCommentCorpse = There is a dead {creature_name} on the ground here. React to it.|You see the corpse of a {creature_name}. Say something about the fight that happened.|Remark on the slain {creature_name} nearby.
+OllamaChat.EnvCommentCorpse = 
 
 # OllamaChat.EnvCommentDanger
 #   Description: A pipe-separated (|) list of template messages for when a nearby creature outlevels the bot.
 #   Placeholders (named): {creature_name} {level_delta}
-OllamaChat.EnvCommentDanger = A {creature_name} is nearby and it is {level_delta} levels above you. Warn or brag.|The {creature_name} here looks dangerous. Say whether you would take it on.|Comment on the threat the {creature_name} poses.
+OllamaChat.EnvCommentDanger = 
 
 # OllamaChat.EnvCommentQuestObjective
 #   Description: A pipe-separated (|) list of template messages for when the bot is partway through a quest.
 #   Placeholders (named): {quest_name} {objective}
-OllamaChat.EnvCommentQuestObjective = You are partway through '{quest_name}' and still need to {objective}. Mention it.|Talk about your task '{quest_name}' and what is left: {objective}.|Bring up '{quest_name}' and ask for help or advice with it.|Complain or enthuse about '{quest_name}'.
+OllamaChat.EnvCommentQuestObjective = 
 
 # OllamaChat.EnvCommentGroupNeed
 #   Description: A pipe-separated (|) list of template messages for when a group member needs something.
 #   Placeholders (named): {member_name} {need}
-OllamaChat.EnvCommentGroupNeed = {member_name} is {need}. Say something useful about it.|Point out that {member_name} is {need}.|React to {member_name} being {need}.
+OllamaChat.EnvCommentGroupNeed = 
 
 # OllamaChat.Roleplay.PromptVariations
 #   Description: A pipe-separated (|) list of template messages for when roleplay-mode statement prompts, replacing the shipped random-chatter list at Roleplay.Strictness 2.

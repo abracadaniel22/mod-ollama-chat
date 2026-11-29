@@ -6,6 +6,7 @@
 #include <cstdint>
 
 class Channel;
+class Guild;
 class Player;
 
 enum ChatChannelSourceLocal
@@ -67,7 +68,7 @@ public:
 
     static void ProcessChat(Player* player, uint32_t type, uint32_t lang, std::string& msg,
                             ChatChannelSourceLocal sourceLocal, Channel* channel = nullptr,
-                            Player* receiver = nullptr, uint8_t chainDepth = 0);
+                            Player* receiver = nullptr, uint8_t chainDepth = 0, Guild* guild = nullptr);
 };
 
 // Housekeeping: prunes the per-bot maps that used to grow forever.

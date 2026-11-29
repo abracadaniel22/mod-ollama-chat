@@ -33,7 +33,7 @@ std::string OllamaContinentName(Player* player)
 {
     Map* map = player ? player->GetMap() : nullptr;
     if (!map)
-        return "UnknownMap";
+        return "";
 
     // The Burning Crusade starting zones sit on Outland's map but belong to
     // the old continents in the fiction, which is what a character would say.

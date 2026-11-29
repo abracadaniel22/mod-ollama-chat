@@ -277,6 +277,8 @@ uint32_t    g_ConversationHistorySaveInterval = 10;
 // Prompt Templates
 // --------------------------------------------
 std::string g_RandomChatterPromptTemplate;
+std::string g_RandomChatterPromptHistoryTemplate;
+std::string g_RandomChatterPromptHistoryLineTemplate;
 std::vector<std::string> g_RandomChatterPromptVariations;
 std::vector<std::string> g_RandomChatterQuestionVariations;
 std::string g_EventChatterPromptTemplate;
@@ -345,12 +347,14 @@ class OllamaRAGSystem;
 OllamaRAGSystem* g_RAGSystem = nullptr;
 
 // --------------------------------------------
-// Blacklist: Prefixes for Commands (not chat)
+// Blacklist: Prefixes for Commands (not chat) and Words
 // --------------------------------------------
 std::vector<std::string> g_BlacklistCommands = {
     ".playerbots",
     "playerbot",
 };
+
+std::vector<std::string> g_BlacklistWords = {};
 
 // --------------------------------------------
 // Environment/Contextual Random Chatter Templates
@@ -475,9 +479,18 @@ uint32_t g_TypingSimulationBaseDelay = 1000;     // 1000ms base delay
 uint32_t g_TypingSimulationDelayPerChar = 250;
 uint32_t g_TypingSimulationMaxDelay     = 8000;   // 250ms per character (4 chars/sec)
 
+bool IsValidPersonalityTemplate(const std::string& personalityKey)
+{
+    return g_PersonalityPrompts.find(personalityKey) != g_PersonalityPrompts.end();
+}
+
 // Load Bot Personalities from Database
+// Will not load bots with invalid personalities (in case personality got removed from templates)
+// Expect this to be called after loading the templates, or it will think all personalities are invalid
 void LoadBotPersonalityList()
-{    
+{
+    g_BotPersonalityList.clear();
+
     // Let's make sure our user has sourced the required sql file to add the new table
     QueryResult tableExists = CharacterDatabase.Query("SELECT * FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'mod_ollama_chat_personality' LIMIT 1");
     if (!tableExists)
@@ -506,7 +519,10 @@ void LoadBotPersonalityList()
     {
         uint64_t personalityBotGUID = result->Fetch()[0].Get<uint64_t>();
         std::string personalityKey = result->Fetch()[1].Get<std::string>();
-        g_BotPersonalityList[personalityBotGUID] = personalityKey;
+        if (IsValidPersonalityTemplate(personalityKey))
+        {
+            g_BotPersonalityList[personalityBotGUID] = personalityKey;
+        }
     } while (result->NextRow());
 }
 
@@ -647,7 +663,9 @@ void LoadOllamaChatConfig()
 
     g_EnableRPPersonalities           = sConfigMgr->GetOption<bool>("OllamaChat.EnableRPPersonalities", false);
 
-    g_RandomChatterPromptTemplate     = sConfigMgr->GetOption<std::string>("OllamaChat.RandomChatterPromptTemplate", "");
+    g_RandomChatterPromptTemplate            = sConfigMgr->GetOption<std::string>("OllamaChat.RandomChatterPromptTemplate", "");
+    g_RandomChatterPromptHistoryTemplate     = sConfigMgr->GetOption<std::string>("OllamaChat.RandomChatterPromptHistoryTemplate", "");
+    g_RandomChatterPromptHistoryLineTemplate = sConfigMgr->GetOption<std::string>("OllamaChat.RandomChatterPromptHistoryLineTemplate", "");
 
     // Load random chatter prompt variations
     std::string variationsStr = sConfigMgr->GetOption<std::string>("OllamaChat.RandomChatterPromptVariations", "");
@@ -905,6 +923,10 @@ void LoadOllamaChatConfig()
 
 
     // Load extra blacklist commands from config (comma-separated list)
+    g_BlacklistCommands = {
+        ".playerbots",
+        "playerbot",
+    };
     std::string extraBlacklist = sConfigMgr->GetOption<std::string>("OllamaChat.BlacklistCommands", "");
     if (!extraBlacklist.empty())
     {
@@ -912,6 +934,17 @@ void LoadOllamaChatConfig()
         for (const auto& cmd : extraList)
         {
             g_BlacklistCommands.push_back(cmd);
+        }
+    }
+
+    g_BlacklistWords.clear();
+    std::string extraBlacklistWords = sConfigMgr->GetOption<std::string>("OllamaChat.BlacklistWords", "");
+    if (!extraBlacklistWords.empty())
+    {
+        std::vector<std::string> extraListWords = SplitString(extraBlacklistWords, ',');
+        for (const auto& cmd : extraListWords)
+        {
+            g_BlacklistWords.push_back(cmd);
         }
     }
 
@@ -926,9 +959,14 @@ void LoadOllamaChatConfig()
     // Each config option is a pipe-separated list of string templates,
     // using {} as a placeholder for named substitutions.
     // Helper to load a multi-line config option into a std::vector<std::string>
+    // Only falls back to `defaults` when the key is missing from config entirely,
+    // so explicitly setting an option to "" disables it.
     auto LoadEnvCommentVector = [](const char* key, const std::vector<std::string>& defaults = {}) -> std::vector<std::string>
     {
-        std::string val = sConfigMgr->GetOption<std::string>(key, "");
+        static const char* kUnsetSentinel = "__OLLAMA_CHAT_UNSET__";
+        std::string val = sConfigMgr->GetOption<std::string>(key, kUnsetSentinel);
+        if (val == kUnsetSentinel)
+            return defaults;
         std::vector<std::string> result;
         std::istringstream iss(val);
         std::string token;
@@ -939,113 +977,71 @@ void LoadOllamaChatConfig()
             if (start != std::string::npos && end != std::string::npos)
                 result.push_back(token.substr(start, end - start + 1));
         }
-        if (result.empty() && !defaults.empty())
-            return defaults;
         return result;
     };
 
-    g_EnvCommentCreature        = LoadEnvCommentVector("OllamaChat.EnvCommentCreature", { "" });
-    g_EnvCommentGameObject      = LoadEnvCommentVector("OllamaChat.EnvCommentGameObject", { "" });
-    g_EnvCommentEquippedItem    = LoadEnvCommentVector("OllamaChat.EnvCommentEquippedItem", { "" });
-    g_EnvCommentBagItem         = LoadEnvCommentVector("OllamaChat.EnvCommentBagItem", { "" });
-    g_EnvCommentBagItemSell     = LoadEnvCommentVector("OllamaChat.EnvCommentBagItemSell", { "" });
-    g_EnvCommentSpell           = LoadEnvCommentVector("OllamaChat.EnvCommentSpell", { "" });
-    g_EnvCommentQuestArea       = LoadEnvCommentVector("OllamaChat.EnvCommentQuestArea", { "" });
-    g_EnvCommentVendor          = LoadEnvCommentVector("OllamaChat.EnvCommentVendor", { "" });
-    g_EnvCommentQuestgiver      = LoadEnvCommentVector("OllamaChat.EnvCommentQuestgiver", { "" });
-    g_EnvCommentBagSlots        = LoadEnvCommentVector("OllamaChat.EnvCommentBagSlots", { "" });
-    g_EnvCommentDungeon         = LoadEnvCommentVector("OllamaChat.EnvCommentDungeon", { "" });
-    g_EnvCommentUnfinishedQuest = LoadEnvCommentVector("OllamaChat.EnvCommentUnfinishedQuest", { "" });
+    g_EnvCommentCreature        = LoadEnvCommentVector("OllamaChat.EnvCommentCreature");
+    g_EnvCommentGameObject      = LoadEnvCommentVector("OllamaChat.EnvCommentGameObject");
+    g_EnvCommentEquippedItem    = LoadEnvCommentVector("OllamaChat.EnvCommentEquippedItem");
+    g_EnvCommentBagItem         = LoadEnvCommentVector("OllamaChat.EnvCommentBagItem");
+    g_EnvCommentBagItemSell     = LoadEnvCommentVector("OllamaChat.EnvCommentBagItemSell");
+    g_EnvCommentSpell           = LoadEnvCommentVector("OllamaChat.EnvCommentSpell");
+    g_EnvCommentQuestArea       = LoadEnvCommentVector("OllamaChat.EnvCommentQuestArea");
+    g_EnvCommentVendor          = LoadEnvCommentVector("OllamaChat.EnvCommentVendor");
+    g_EnvCommentQuestgiver      = LoadEnvCommentVector("OllamaChat.EnvCommentQuestgiver");
+    g_EnvCommentBagSlots        = LoadEnvCommentVector("OllamaChat.EnvCommentBagSlots");
+    g_EnvCommentDungeon         = LoadEnvCommentVector("OllamaChat.EnvCommentDungeon");
+    g_EnvCommentUnfinishedQuest = LoadEnvCommentVector("OllamaChat.EnvCommentUnfinishedQuest");
 
     // Guild-specific random chatter templates
-    g_GuildEnvCommentGuildMember = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildMember", { "" });
-    g_GuildEnvCommentGuildRank = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildRank", { "" });
-    g_GuildEnvCommentGuildBank = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildBank", { "" });
-    g_GuildEnvCommentGuildMOTD = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildMOTD", { "" });
-    g_GuildEnvCommentGuildInfo = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildInfo", { "" });
-    g_GuildEnvCommentGuildOnlineMembers = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildOnlineMembers", { "" });
-    g_GuildEnvCommentGuildRaid = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildRaid", { "" });
-    g_GuildEnvCommentGuildEndgame = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildEndgame", { "" });
-    g_GuildEnvCommentGuildStrategy = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildStrategy", { "" });
-    g_GuildEnvCommentGuildGroup = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildGroup", { "" });
-    g_GuildEnvCommentGuildPvP = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildPvP", { "" });
-    g_GuildEnvCommentGuildCommunity = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildCommunity", { "" });
+    g_GuildEnvCommentGuildMember = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildMember");
+    g_GuildEnvCommentGuildRank = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildRank");
+    g_GuildEnvCommentGuildBank = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildBank");
+    g_GuildEnvCommentGuildMOTD = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildMOTD");
+    g_GuildEnvCommentGuildInfo = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildInfo");
+    g_GuildEnvCommentGuildOnlineMembers = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildOnlineMembers");
+    g_GuildEnvCommentGuildRaid = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildRaid");
+    g_GuildEnvCommentGuildEndgame = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildEndgame");
+    g_GuildEnvCommentGuildStrategy = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildStrategy");
+    g_GuildEnvCommentGuildGroup = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildGroup");
+    g_GuildEnvCommentGuildPvP = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildPvP");
+    g_GuildEnvCommentGuildCommunity = LoadEnvCommentVector("OllamaChat.GuildEnvCommentGuildCommunity");
 
     // --- Topic engine comment pools --------------------------------------
     // These carry built-in defaults so the outward-facing topics work even on
     // a server whose .conf predates them. The old pool had no way at all to
     // talk about the people standing next to the bot.
     g_EnvCommentNearbyPlayer = LoadEnvCommentVector("OllamaChat.EnvCommentNearbyPlayer", {
-        "You notice {player_name}, a {player_race} {player_class}, {player_state} nearby. Say something to or about them.",
-        "{player_name} the {player_class} is {player_state} close by. React to seeing them.",
-        "A level {player_level} {player_class} called {player_name} is nearby. Comment on them.",
-        "You size up {player_name}, a {player_race} {player_class}. Say what you make of them.",
-        "{player_name} is {player_state} within earshot. Greet or remark on them.",
-        "You spot {player_name} and note they are {player_state}. Say something fitting."
     });
 
     g_EnvCommentGroupMember = LoadEnvCommentVector("OllamaChat.EnvCommentGroupMember", {
-        "Your companion {member_name} the {member_class} is {member_state}. Say something to them.",
-        "{member_name} is {member_state}. Comment on how your group is doing.",
-        "You glance at {member_name}, your {member_class}, and remark on the group's state.",
-        "Talk to {member_name} about what the group should do next."
     });
 
     g_EnvCommentGuildMemberOnline = LoadEnvCommentVector("OllamaChat.EnvCommentGuildMemberOnline", {
-        "Your guildmate {member_name} the {member_class} is online. Say something to the guild about them.",
-        "Greet {member_name} in guild chat, or ask what they are up to.",
-        "Mention {member_name}, level {member_level}, to the guild."
     });
 
     g_EnvCommentRecentEvent = LoadEnvCommentVector("OllamaChat.EnvCommentRecentEvent", {
-        "You just saw this happen: {event_text}. React to it.",
-        "Something you witnessed: {event_text}. Comment on it naturally.",
-        "Bring up what just happened: {event_text}.",
-        "You are still thinking about this: {event_text}. Say something about it."
     });
 
     g_EnvCommentNamedNpc = LoadEnvCommentVector("OllamaChat.EnvCommentNamedNpc", {
-        "{npc_name} the {npc_role} is standing nearby. Say something about them.",
-        "You see {npc_name}, a {npc_role}. Remark on what they offer.",
-        "Mention {npc_name} the {npc_role} and whether they are worth visiting."
     });
 
     g_EnvCommentZoneLandmark = LoadEnvCommentVector("OllamaChat.EnvCommentZoneLandmark", {
-        "You are in {area_name}, part of {zone_name}. Say something about this place.",
-        "Remark on the look or feel of {area_name}.",
-        "Comment on what {zone_name} is known for.",
-        "Say whether {area_name} is worth lingering in."
     });
 
     g_EnvCommentTimeOfDay = LoadEnvCommentVector("OllamaChat.EnvCommentTimeOfDay", {
-        "It is {time_of_day}. Remark on the hour.",
-        "Comment on it being {time_of_day} and what that means for travelling.",
-        "Mention that it is {time_of_day} and how you feel about it."
     });
 
     g_EnvCommentCorpse = LoadEnvCommentVector("OllamaChat.EnvCommentCorpse", {
-        "There is a dead {creature_name} on the ground here. React to it.",
-        "You see the corpse of a {creature_name}. Say something about the fight that happened.",
-        "Remark on the slain {creature_name} nearby."
     });
 
     g_EnvCommentDanger = LoadEnvCommentVector("OllamaChat.EnvCommentDanger", {
-        "A {creature_name} is nearby and it is {level_delta} levels above you. Warn or brag.",
-        "The {creature_name} here looks dangerous. Say whether you would take it on.",
-        "Comment on the threat the {creature_name} poses."
     });
 
     g_EnvCommentQuestObjective = LoadEnvCommentVector("OllamaChat.EnvCommentQuestObjective", {
-        "You are partway through '{quest_name}' and still need to {objective}. Mention it.",
-        "Talk about your task '{quest_name}' and what is left: {objective}.",
-        "Bring up '{quest_name}' and ask for help or advice with it.",
-        "Complain or enthuse about '{quest_name}'."
     });
 
     g_EnvCommentGroupNeed = LoadEnvCommentVector("OllamaChat.EnvCommentGroupNeed", {
-        "{member_name} is {need}. Say something useful about it.",
-        "Point out that {member_name} is {need}.",
-        "React to {member_name} being {need}."
     });
 
     // --- Roleplay-mode variation lists -----------------------------------
@@ -1215,6 +1211,17 @@ void LoadBotConversationHistoryFromDB()
 
 }
 
+void EraseBotPersonality(uint64 guid)
+{
+    g_BotPersonalityList.erase(guid);
+    CharacterDatabase.Execute("DELETE FROM mod_ollama_chat_personality WHERE guid = {}", guid);
+}
+
+void EraseAllBotsPersonalities()
+{
+    g_BotPersonalityList.clear();
+    CharacterDatabase.Execute("DELETE FROM mod_ollama_chat_personality");
+}
 
 // Definition of the configuration WorldScript.
 OllamaChatConfigWorldScript::OllamaChatConfigWorldScript() : WorldScript("OllamaChatConfigWorldScript") { }

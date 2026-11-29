@@ -28,6 +28,7 @@
 #include "DatabaseEnv.h"
 #include "mod-ollama-chat_handler.h"
 #include "mod-ollama-chat_api.h"
+#include "mod-ollama-chat_channelhistory.h"
 #include "mod-ollama-chat_personality.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat-utilities.h"
@@ -302,13 +303,13 @@ bool PlayerBotChatHandler::OnPlayerCanUseChat(Player* player, uint32_t type, uin
     return true;
 }
 
-bool PlayerBotChatHandler::OnPlayerCanUseChat(Player* player, uint32_t type, uint32_t lang, std::string& msg, Guild* /*guild*/)
+bool PlayerBotChatHandler::OnPlayerCanUseChat(Player* player, uint32_t type, uint32_t lang, std::string& msg, Guild* guild)
 {
     if (!g_Enable)
         return true;
 
     ChatChannelSourceLocal sourceLocal = GetChannelSourceLocal(type);
-    ProcessChat(player, type, lang, msg, sourceLocal, nullptr, nullptr);
+    ProcessChat(player, type, lang, msg, sourceLocal, nullptr, nullptr, 0, guild);
     return true;
 }
 
@@ -1094,7 +1095,7 @@ std::string GenerateBotGameStateSnapshot(Player* bot)
 }
 
 
-void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32_t lang, std::string& msg, ChatChannelSourceLocal sourceLocal, Channel* channel, Player* receiver, uint8_t chainDepth)
+void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32_t lang, std::string& msg, ChatChannelSourceLocal sourceLocal, Channel* channel, Player* receiver, uint8_t chainDepth, Guild* guild)
 {
     if (player == nullptr) {
         LOG_ERROR("module.ollamachat", "[Ollama Chat] ProcessChat: player is null");
@@ -1109,30 +1110,68 @@ void PlayerBotChatHandler::ProcessChat(Player* player, uint32_t /*type*/, uint32
     std::string receiverName = (receiver != nullptr) ? receiver->GetName() : "None";
     if(g_DebugEnabled)
     {
-        LOG_INFO("server.loading",
+        LOG_INFO("module.ollamachat",
                 "[Ollama Chat] Player {} sent msg: '{}' | Source: {} | Channel Name: {} | Channel ID: {} | Receiver: {}",
                 player->GetName(), msg, (int)sourceLocal, chanName, channelId, receiverName);
     }
 
-
-    auto startsWithWord = [](const std::string& text, const std::string& word) {
-        if (text.size() < word.size()) return false;
-        if (text.compare(0, word.size(), word) != 0) return false;
-        // If exact length match or next char is whitespace/punctuation, it's a word
-        return text.size() == word.size() || !std::isalnum((unsigned char)text[word.size()]);
-    };
-
     std::string trimmedMsg = rtrim(msg);
-    for (const std::string& blacklist : g_BlacklistCommands)
+
+    bool isGuildMessage = (guild && sourceLocal == SRC_GUILD_LOCAL);
+    bool isGeneralChatMessage = (channel && sourceLocal == SRC_GENERAL_LOCAL && channel->GetChannelId() == ChatChannelId::GENERAL);
+
     {
-        if (startsWithWord(trimmedMsg, blacklist))
+        auto startsWithWord = [](const std::string& text, const std::string& word) {
+            if (text.size() < word.size()) return false;
+            if (text.compare(0, word.size(), word) != 0) return false;
+            // If exact length match or next char is whitespace/punctuation, it's a word
+            return text.size() == word.size() || !std::isalnum((unsigned char)text[word.size()]);
+        };
+
+        if (!isGuildMessage && !isGeneralChatMessage)
+        {
+            for (const std::string& blacklist : g_BlacklistCommands)
+            {
+                if (startsWithWord(trimmedMsg, blacklist))
+                {
+                    if (g_DebugEnabled)
+                        LOG_INFO("module.ollamachat",
+                                 "[Ollama Chat] Message is a command starting with '{}' (blacklisted). Skipping bot responses.",
+                                 blacklist);
+                    return;
+                }
+            }
+        }
+    }
+
+    for (const std::string& blacklist : g_BlacklistWords)
+    {
+        if (trimmedMsg.find(blacklist) == 0)
         {
             if (g_DebugEnabled)
-                LOG_INFO("server.loading",
+            {
+                LOG_INFO("module.ollamachat",
                          "[Ollama Chat] Message starts with '{}' (blacklisted). Skipping bot responses.",
                          blacklist);
+            }
             return;
         }
+    }
+
+    // if general or guild, just cache the message and stop here
+    // bots will periodically do random chatter here and old messages are included as context.
+    // So they will reply if they want to. Immediate reply is only for other channels
+    if (isGuildMessage)
+    {
+        if (chainDepth == 0)
+            sGuildChannelHistoryMgr->saveMessage(guild->GetId(), player->GetName(), msg);
+        return;
+    }
+    if (isGeneralChatMessage)
+    {
+        if (chainDepth == 0)
+            sGeneralChannelHistoryMgr->saveMessage(player->GetZoneId(), player->GetName(), msg);
+        return;
     }
     
     // Check if this channel type is disabled
@@ -1929,8 +1968,8 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
     std::string botName             = bot->GetName();
     uint32_t botLevel               = bot->GetLevel();
     uint8_t botGenderByte           = bot->getGender();
-    std::string botAreaName         = botCurrentArea ? botAI->GetLocalizedAreaName(botCurrentArea): "UnknownArea";
-    std::string botZoneName         = botCurrentZone ? botAI->GetLocalizedAreaName(botCurrentZone): "UnknownZone";
+    std::string botAreaName         = botCurrentArea ? botAI->GetLocalizedAreaName(botCurrentArea): "";
+    std::string botZoneName         = botCurrentZone ? botAI->GetLocalizedAreaName(botCurrentZone): "";
     std::string botMapName          = OllamaContinentName(bot);
     std::string botClass            = botAI->GetChatHelper()->FormatClass(bot->getClass());
     std::string botRace             = botAI->GetChatHelper()->FormatRace(bot->getRace());
@@ -1979,6 +2018,7 @@ std::string GenerateBotPrompt(Player* bot, std::string playerMessage, Player* pl
         fmt::arg("bot_race", botRace),
         fmt::arg("bot_gender", botGender),
         fmt::arg("bot_role", botRole),
+        fmt::arg("bot_class", botClass),
         fmt::arg("bot_faction", botFaction),
         fmt::arg("bot_guild", botGuild),
         fmt::arg("bot_group_status", botGroupStatus),

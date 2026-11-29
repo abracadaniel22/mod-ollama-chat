@@ -45,6 +45,7 @@ ChatCommandTable OllamaChatConfigCommand::GetCommands() const
     static ChatCommandTable ollamaReloadCommandTable =
     {
         { "reload",      HandleOllamaReloadCommand,  SEC_ADMINISTRATOR, Console::Yes },
+        { "shuffle",     HandleOllamaShuffleCommand, SEC_ADMINISTRATOR, Console::Yes },
         { "status",      HandleOllamaStatusCommand,  SEC_ADMINISTRATOR, Console::Yes },
         { "test",        HandleOllamaTestCommand,    SEC_ADMINISTRATOR, Console::Yes },
         { "sentiment",   ollamaSentimentCommandTable },
@@ -80,6 +81,33 @@ bool OllamaChatConfigCommand::HandleOllamaReloadCommand(ChatHandler* handler)
     LoadBotConversationHistoryFromDB();
     InitializeSentimentTracking();
     handler->SendSysMessage("OllamaChat: Configuration reloaded from conf!");
+    return true;
+}
+
+bool OllamaChatConfigCommand::HandleOllamaShuffleCommand(ChatHandler* handler, Optional<std::string> botName)
+{
+    if (botName)
+    {
+        Player* targetBot = ObjectAccessor::FindPlayerByName(*botName);
+
+        if (!targetBot)
+        {
+            handler->PSendSysMessage("OllamaChat: Bot {} not found.", botName->c_str());
+            return true;
+        }
+        if (!PlayerbotsMgr::instance().GetPlayerbotAI(targetBot))
+        {
+            handler->PSendSysMessage("OllamaChat: Player {} is not a bot.", botName->c_str());
+            return true;
+        }
+        EraseBotPersonality(targetBot->GetGUID().GetRawValue());
+        handler->PSendSysMessage("OllamaChat: Bot {} set to have a new personality on next chat", botName->c_str());
+    }
+    else
+    {
+        EraseAllBotsPersonalities();
+        handler->PSendSysMessage("OllamaChat: All bots set to have a new personality on next chat.");
+    }
     return true;
 }
 

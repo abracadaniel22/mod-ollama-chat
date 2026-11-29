@@ -1,3 +1,23 @@
+# About this fork
+
+This fork contains mostly improvements in the "random chatter" feature.
+
+- Random chatter only occurs in **General or Guild** channels, and only if there is at least one real player in the channel
+- At most one bot will post in General, and at most one bot will post in Guild, per "tick"
+- Each tick happens between MinRandomInterval and MaxRandomInterval
+- Previous General or Guild channel messages are added to random chatter prompt for more context (max number controlled by MaxConversationHistory config)
+- Prompts will NOT include errors such as "UnknownZone" or "[Format Error]"
+- Added old blacklist logic to blacklist strings that aren't commands. Separated list of playerbot commands from actual blacklist.
+- In General and Guild chat, commands are not ignored since they have no effect
+- Bots don't say "Failed to reach Ollama AI" in game or to each other as context
+- Links are converted to plain text when generating a prompt
+- Line breaks are removed from bot responses
+- After config reload, bots will assume a new personality if their current personality template has been removed
+- Command `.ollama shuffle` can be used to reroll personalities for all bots or for a single bot
+- Prevent unnecessary code to run when building environment info and user doesn't want environment info
+- Add "Using [Link]..." to the blacklsit, to prevent spamming the Ollama server with auto bot messages
+- Fix bug: random chatter formatting error due to missing bot class placeholder value
+
 <p align="center">
   <img src="./icon.png" alt="Ollama Chat Module" title="Ollama Chat Module Icon">
 </p>
@@ -319,6 +339,14 @@ Reloads the module's configuration from `mod-ollama-chat.conf` without restartin
 - **Security Level:** SEC_ADMINISTRATOR
 - **Usage:** `.ollama reload`
 - **Console Equivalent:** `ollama reload`
+
+### `.ollama shuffle [bot_name]`
+Removes the assigned personality of a specific bot or of all bots, so they will get a new random personality on next chat.
+- **Security Level:** SEC_ADMINISTRATOR
+- **Usage:**
+  - `.ollama shuffle` - Rerolls personalities for all bots
+  - `.ollama shuffle BotName` - Rerolls personality for a specific bot
+- **Console Equivalent:** `ollama shuffle [bot]`
 
 ### `.ollama sentiment view [bot_name] [player_name]`
 Displays sentiment tracking data between bots and players.

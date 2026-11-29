@@ -70,7 +70,7 @@ std::string GetBotPersonality(Player* bot)
     }
     else
     {
-        CharacterDatabase.Execute("INSERT INTO mod_ollama_chat_personality (guid, personality) VALUES ({}, '{}')", botGuid, chosenPersonality);
+        CharacterDatabase.Execute("INSERT INTO mod_ollama_chat_personality (guid, personality) VALUES ({}, '{}') AS new ON DUPLICATE KEY UPDATE personality = new.personality", botGuid, chosenPersonality);
     }
 
     if(g_DebugEnabled)

@@ -1,4 +1,5 @@
 #include "mod-ollama-chat_random.h"
+#include "mod-ollama-chat_channelhistory.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_dispatch.h"
 #include "mod-ollama-chat_governor.h"
@@ -26,8 +27,10 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <ctime>
 #include <mutex>
+#include <random>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -45,91 +48,8 @@ namespace
         return static_cast<size_t>(urand(0, static_cast<uint32>(count - 1)));
     }
 
-    // Decide where an ambient line would go, before spending an LLM call on it.
-    bool ChooseDestination(Player* bot, const OllamaWorldSnapshot& world, bool guildTopic,
-                           ChatChannelSourceLocal& outSource,
-                           std::string& outChannelName,
-                           uint32_t& outChannelId)
-    {
-        outChannelName.clear();
-        outChannelId = 0;
-
-        if (guildTopic && bot->GetGuild() && !g_DisableForGuild &&
-            world.GuildHasRealPlayer(bot->GetGuildId()))
-        {
-            outSource = SRC_GUILD_LOCAL;
-            return true;
-        }
-
-        // Was: any group at all. A party of nothing but bots is not an
-        // audience, and this path had no check whatsoever -- a bot that
-        // qualified for the tick because a guildmate was online could then
-        // spend a generation talking to five other bots.
-        if (bot->GetGroup() && !g_DisableForParty && OllamaGroupHasRealPlayer(bot))
-        {
-            outSource = SRC_PARTY_LOCAL;
-            return true;
-        }
-
-        struct Option
-        {
-            ChatChannelSourceLocal source;
-            std::string            channelName;
-            uint32_t               channelId;
-        };
-        std::vector<Option> options;
-
-        if (!g_DisableForSayYell && world.RealPlayerWithin(bot, g_SayDistance))
-            options.push_back({ SRC_SAY_LOCAL, std::string(), 0 });
-
-        // RealPlayerInZoneAndFaction is only a cheap pre-filter here. Being in
-        // the bot's zone is not the same as being in the channel -- players
-        // leave General -- so each resolved channel is checked for a real
-        // listener below before it becomes a candidate.
-        if (!g_DisableForCustomChannels && world.RealPlayerInZoneAndFaction(bot))
-        {
-            // Resolve real zone/city channels and carry their ACTUAL names
-            // forward. Looking up "General" by name never matches (channels are
-            // "General - Elwynn Forest"), and using the literal would also put
-            // ambient lines in a different governor scope than replies in the
-            // same channel.
-            //
-            // Trade and GuildRecruitment only exist in cities, so they simply
-            // resolve to nullptr elsewhere and drop out of the options.
-            auto addChannel = [&](uint32_t chanId, bool enabled)
-            {
-                if (!enabled)
-                    return;
-
-                Channel* ch = OllamaResolveZoneChannel(bot, chanId);
-                if (!ch)
-                    return;
-
-                // The audience test that matters, and it happens here --
-                // before any prompt is built and before the LLM is touched.
-                if (!world.RealPlayerInChannel(ch))
-                    return;
-
-                options.push_back({ SRC_GENERAL_LOCAL, ch->GetName(), ch->GetChannelId() });
-            };
-
-            addChannel(ChatChannelId::GENERAL,           g_ChatterUseGeneralChannel);
-            addChannel(ChatChannelId::TRADE,             g_ChatterUseTradeChannel);
-            addChannel(ChatChannelId::LOOKING_FOR_GROUP, g_ChatterUseLfgChannel);
-            addChannel(ChatChannelId::GUILD_RECRUITMENT, g_ChatterUseGuildRecruitmentChannel);
-        }
-
-        if (options.empty())
-            return false;
-
-        const Option& chosen = options[PickIndex(options.size())];
-        outSource      = chosen.source;
-        outChannelName = chosen.channelName;
-        outChannelId   = chosen.channelId;
-        return true;
-    }
-
-    std::string BuildRandomChatterPrompt(Player* bot, const std::string& environmentInfo)
+    std::string BuildRandomChatterPrompt(Player* bot, const std::string& environmentInfo,
+                                         const std::string& selectedChannel)
     {
         PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
         if (!botAI || !botAI->GetChatHelper())
@@ -141,8 +61,15 @@ namespace
         AreaTableEntry const* area = botAI->GetCurrentArea();
         AreaTableEntry const* zone = botAI->GetCurrentZone();
 
+        std::string channelHistoryPrompt;
+        if (selectedChannel == "Guild" && bot->GetGuild())
+            channelHistoryPrompt = sGuildChannelHistoryMgr->getMessagesAsPrompt(bot->GetGuild()->GetId());
+        else if (selectedChannel == "General")
+            channelHistoryPrompt = sGeneralChannelHistoryMgr->getMessagesAsPrompt(bot->GetZoneId());
+
         std::string prompt = SafeFormat(
             g_RandomChatterPromptTemplate,
+            fmt::arg("channel_name", selectedChannel),
             fmt::arg("bot_name", bot->GetName()),
             fmt::arg("bot_level", bot->GetLevel()),
             fmt::arg("bot_class", botAI->GetChatHelper()->FormatClass(bot->getClass())),
@@ -150,12 +77,13 @@ namespace
             fmt::arg("bot_gender", bot->getGender() == 0 ? "Male" : "Female"),
             fmt::arg("bot_role", CleanRoleForPrompt(ChatHelper::FormatClass(bot, AiFactory::GetPlayerSpecTab(bot)))),
             fmt::arg("bot_faction", bot->GetTeamId() == TEAM_ALLIANCE ? "Alliance" : "Horde"),
-            fmt::arg("bot_area", area ? PlayerbotAI::GetLocalizedAreaName(area) : "UnknownArea"),
-            fmt::arg("bot_zone", zone ? PlayerbotAI::GetLocalizedAreaName(zone) : "UnknownZone"),
+            fmt::arg("bot_area", area ? PlayerbotAI::GetLocalizedAreaName(area) : ""),
+            fmt::arg("bot_zone", zone ? PlayerbotAI::GetLocalizedAreaName(zone) : ""),
             fmt::arg("bot_map", OllamaContinentName(bot)),
             fmt::arg("bot_personality", personalityPrompt),
             fmt::arg("bot_personality_name", personality),
-            fmt::arg("environment_info", environmentInfo));
+            fmt::arg("environment_info", environmentInfo),
+            fmt::arg("channel_history", channelHistoryPrompt));
 
         // Statement or question. At roleplay strictness 2 the in-character
         // lists replace the shipped ones, which otherwise push bots toward
@@ -261,7 +189,7 @@ void OllamaBotRandomChatter::OnUpdate(uint32 diff)
     static uint32 chatterTimer = 0;
     if (chatterTimer <= diff)
     {
-        chatterTimer = 30000;
+        chatterTimer = urand(g_MinRandomInterval, g_MaxRandomInterval) * 1000;
         HandleRandomChatter();
     }
     else
@@ -272,8 +200,6 @@ void OllamaBotRandomChatter::OnUpdate(uint32 diff)
 
 void OllamaBotRandomChatter::HandleRandomChatter()
 {
-    // One pass for the whole tick. GuildHasRealPlayerOnline() used to be a
-    // full player walk per bot, so this was O(bots x players) every 30s.
     OllamaWorldSnapshot world;
     world.Build();
 
@@ -283,115 +209,168 @@ void OllamaBotRandomChatter::HandleRandomChatter()
     auto const& allPlayers = ObjectAccessor::GetPlayers();
 
     const time_t now = time(nullptr);
+    std::unordered_set<uint64_t> processedBotsThisTick;
+    std::unordered_set<uint32_t> processedGuildIdsThisTick;
+    std::unordered_set<uint32_t> processedZoneIdsThisTick;
 
-    for (auto const& itr : allPlayers)
+    for (Player* realPlayer : world.realPlayers)
     {
-        Player* bot = itr.second;
-        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
-            continue;
+        if (g_DebugEnabled)
+            LOG_INFO("module.ollamachat", "[Ollama Chat] Starting random chatter for channels with player {}", realPlayer->GetName());
 
-        PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
-        if (!ai || !ai->IsBotAI())
-            continue;
-
-        if (g_DisableRepliesInCombat && bot->IsInCombat())
-            continue;
-
-        const uint64_t rawGuid = bot->GetGUID().GetRawValue();
-
-        // Guild bots with a guildmate online may talk without anyone standing
-        // next to them; everyone else needs an audience in range.
-        const bool guildAudience = world.GuildHasRealPlayer(bot->GetGuildId());
-        const bool nearRealPlayer =
-            world.RealPlayerWithin(bot, g_RandomChatterRealPlayerDistance);
-
-        if (!guildAudience && !nearRealPlayer)
-            continue;
-
-        // Schedule.
+        struct BotChatEligibility
         {
-            std::lock_guard<std::mutex> lock(g_scheduleMutex);
-            auto it = g_nextRandomChatTime.find(rawGuid);
-            if (it == g_nextRandomChatTime.end())
-            {
-                g_nextRandomChatTime[rawGuid] = now + urand(g_MinRandomInterval, g_MaxRandomInterval);
-                continue;
-            }
-            if (now < it->second)
-                continue;
-        }
-
-        auto reschedule = [&]()
-        {
-            std::lock_guard<std::mutex> lock(g_scheduleMutex);
-            g_nextRandomChatTime[rawGuid] = now + urand(g_MinRandomInterval, g_MaxRandomInterval);
+            Player*  bot;
+            bool     canBotChatInGeneral;
+            bool     canBotChatInGuild;
+            Channel* generalChannel;
         };
 
-        if (urand(0, 99) >= g_RandomChatterBotCommentChance)
+        std::vector<BotChatEligibility> botsInRange;
+        const bool isRealPlayerInGeneralChannel =
+            !g_DisableForCustomChannels && g_ChatterUseGeneralChannel &&
+            botPlayerUtilities::IsPlayerInGeneralChannel(realPlayer);
+
+        for (auto const& itr : allPlayers)
         {
-            reschedule();
-            continue;
+            Player* bot = itr.second;
+            if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+                continue;
+
+            PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
+            if (!ai || !ai->IsBotAI())
+                continue;
+
+            const uint64_t rawGuid = bot->GetGUID().GetRawValue();
+            if (processedBotsThisTick.count(rawGuid))
+                continue;
+
+            if (!botPlayerUtilities::IsBotInSameFactionAsPlayer(bot, realPlayer))
+                continue;
+
+            bool canBotChatInGeneral =
+                isRealPlayerInGeneralChannel && botPlayerUtilities::IsBotInSameZoneAsPlayer(bot, realPlayer);
+            Channel* generalChannel = nullptr;
+            if (canBotChatInGeneral)
+            {
+                generalChannel = OllamaResolveZoneChannel(bot, ChatChannelId::GENERAL);
+                if (!generalChannel || !OllamaIsOnChannel(generalChannel, bot->GetGUID()))
+                    canBotChatInGeneral = false;
+            }
+
+            const bool canBotChatInGuild =
+                !g_DisableForGuild && g_EnableGuildRandomAmbientChatter &&
+                botPlayerUtilities::IsBotInSameGuildAsPlayer(bot, realPlayer);
+
+            if (!canBotChatInGeneral && !canBotChatInGuild)
+                continue;
+
+            botsInRange.push_back({ bot, canBotChatInGeneral, canBotChatInGuild, generalChannel });
         }
 
-        // Pick what to talk about. Weighted toward the people and the world
-        // around the bot rather than its own inventory.
-        TopicPick topic = Topics_Pick(bot, world);
-        if (!topic.valid)
+        if (g_DebugEnabled && botsInRange.empty())
         {
-            reschedule();
-            continue;
+            LOG_INFO("module.ollamachat", "[Ollama Chat] No eligible bots in General or Guild channels with player {}", realPlayer->GetName());
         }
 
-        ChatChannelSourceLocal source = SRC_SAY_LOCAL;
-        std::string channelName;
-        uint32_t channelId = 0;
-        if (!ChooseDestination(bot, world, topic.isGuildTopic, source, channelName, channelId))
+        std::shuffle(botsInRange.begin(), botsInRange.end(), std::mt19937(std::random_device()()));
+
+        // Only one bot will post per channel per tick, so iterate until slots are filled.
+        for (size_t i = 0; i < botsInRange.size(); ++i)
         {
+            Player*  bot              = botsInRange[i].bot;
+            bool     canChatToGeneral = botsInRange[i].canBotChatInGeneral;
+            bool     canChatToGuild   = botsInRange[i].canBotChatInGuild;
+            Channel* generalChannel   = botsInRange[i].generalChannel;
+
+            if (canChatToGuild && (!bot->GetGuild() || processedGuildIdsThisTick.count(bot->GetGuild()->GetId())))
+                canChatToGuild = false;
+
+            if (canChatToGeneral && processedZoneIdsThisTick.count(bot->GetZoneId()))
+                canChatToGeneral = false;
+
+            if (!canChatToGeneral && !canChatToGuild)
+                continue;
+
+            if (g_DisableRepliesInCombat && bot->IsInCombat())
+                continue;
+
+            const uint64_t rawGuid = bot->GetGUID().GetRawValue();
+
+            {
+                std::lock_guard<std::mutex> lock(g_scheduleMutex);
+                auto it = g_nextRandomChatTime.find(rawGuid);
+                if (it != g_nextRandomChatTime.end() && now < it->second)
+                    continue;
+            }
+
+            if (g_RandomChatterBotCommentChance == 0 || urand(0, 99) >= g_RandomChatterBotCommentChance)
+                continue;
+
+            std::vector<std::string> candidateChannels;
+            if (canChatToGeneral)
+                candidateChannels.push_back("General");
+            if (canChatToGuild)
+                candidateChannels.push_back("Guild");
+
+            const std::string selectedChannel = candidateChannels[PickIndex(candidateChannels.size())];
+
+            const ChatChannelSourceLocal source =
+                (selectedChannel == "Guild") ? SRC_GUILD_LOCAL : SRC_GENERAL_LOCAL;
+            const std::string channelName =
+                (source == SRC_GENERAL_LOCAL && generalChannel) ? generalChannel->GetName() : std::string();
+            const uint32_t channelId =
+                (source == SRC_GENERAL_LOCAL && generalChannel) ? generalChannel->GetChannelId() : 0;
+
+            const std::string scopeKey = Governor_MakeScopeKey(
+                ChatChannelSourceLocalStr[source],
+                channelId, channelName,
+                source == SRC_GUILD_LOCAL ? bot->GetGuildId() : 0,
+                bot->GetZoneId());
+
+            if (!Governor_CanSend(bot->GetGUID(), scopeKey))
+                continue;
+
+            TopicPick topic = Topics_Pick(bot, world);
+            std::string prompt = BuildRandomChatterPrompt(bot, topic.valid ? topic.text : "", selectedChannel);
+            if (prompt.empty())
+                continue;
+
             if (g_DebugEnabled)
-                LOG_INFO("module.ollamachat",
-                         "[Ollama Chat] Bot {} has nowhere to speak; skipping ambient line.",
-                         bot->GetName());
-            reschedule();
-            continue;
+                LOG_INFO("module.ollamachat", "[Ollama Chat] Bot {} will talk in {} channel", bot->GetName(), selectedChannel);
+
+            OllamaChatRequest request;
+            request.botGuid           = rawGuid;
+            request.targetGuid        = 0;
+            request.source            = source;
+            request.channelName       = channelName;
+            request.channelId         = channelId;
+            request.chainDepth        = 0;
+            request.scopeKey          = scopeKey;
+            request.prompt            = std::move(prompt);
+            request.botName           = bot->GetName();
+            request.kind              = OllamaRequestKind::RandomChatter;
+            request.triggerBotReplies = true;
+
+            if (OllamaDispatch_Submit(std::move(request)))
+            {
+                if (topic.valid)
+                    Topics_NoteUsed(bot->GetGUID(), topic.key);
+
+                processedBotsThisTick.insert(rawGuid);
+                if (selectedChannel == "Guild")
+                    processedGuildIdsThisTick.insert(bot->GetGuild()->GetId());
+                else if (selectedChannel == "General")
+                    processedZoneIdsThisTick.insert(bot->GetZoneId());
+
+                std::lock_guard<std::mutex> lock(g_scheduleMutex);
+                g_nextRandomChatTime[rawGuid] = now + urand(g_MinRandomInterval, g_MaxRandomInterval);
+            }
         }
+    }
 
-        // Same inputs the reply path uses, so ambient lines and replies in the
-        // same channel share one cooldown, rate limit and repetition history.
-        const std::string scopeKey = Governor_MakeScopeKey(
-            ChatChannelSourceLocalStr[source],
-            channelId, channelName,
-            source == SRC_GUILD_LOCAL ? bot->GetGuildId() : 0,
-            bot->GetZoneId());
-
-        if (!Governor_CanSend(bot->GetGUID(), scopeKey))
-        {
-            reschedule();
-            continue;
-        }
-
-        std::string prompt = BuildRandomChatterPrompt(bot, topic.text);
-        if (prompt.empty())
-        {
-            reschedule();
-            continue;
-        }
-
-        OllamaChatRequest request;
-        request.botGuid     = rawGuid;
-        request.targetGuid  = 0;
-        request.source      = source;
-        request.channelName = channelName;
-        request.channelId   = channelId;
-        request.chainDepth  = 0;
-        request.scopeKey    = scopeKey;
-        request.prompt      = std::move(prompt);
-        request.botName     = bot->GetName();
-        request.kind        = OllamaRequestKind::RandomChatter;
-        request.triggerBotReplies = true;
-
-        if (OllamaDispatch_Submit(std::move(request)))
-            Topics_NoteUsed(bot->GetGUID(), topic.key);
-
-        reschedule();
+    if (g_DebugEnabled && !world.Empty() && processedGuildIdsThisTick.empty() && processedZoneIdsThisTick.empty())
+    {
+        LOG_INFO("module.ollamachat", "[Ollama Chat] No bot talked this round");
     }
 }

@@ -1,5 +1,6 @@
 #include "mod-ollama-chat_dispatch.h"
 #include "mod-ollama-chat_api.h"
+#include "mod-ollama-chat_channelhistory.h"
 #include "mod-ollama-chat_config.h"
 #include "mod-ollama-chat_expression.h"
 #include "mod-ollama-chat_governor.h"
@@ -377,6 +378,11 @@ namespace
                          bot->GetName(), ChatChannelSourceLocalStr[c.request.source]);
             return;
         }
+
+        if (c.request.source == SRC_GUILD_LOCAL && bot->GetGuild())
+            sGuildChannelHistoryMgr->saveMessage(bot->GetGuild()->GetId(), bot->GetName(), c.text);
+        else if (c.request.source == SRC_GENERAL_LOCAL && channel && channel->GetChannelId() == ChatChannelId::GENERAL)
+            sGeneralChannelHistoryMgr->saveMessage(bot->GetZoneId(), bot->GetName(), c.text);
 
         Governor_RecordUtterance(botGuid, c.request.scopeKey, c.text);
         ++g_totalDelivered;

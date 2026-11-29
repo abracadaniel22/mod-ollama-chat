@@ -7,6 +7,66 @@
 #include <vector>
 #include <sstream>
 #include <cctype>
+#include <type_traits>
+
+class Player;
+
+namespace botPlayerUtilities
+{
+    bool IsPlayerInGeneralChannel(Player* realPlayer);
+    bool IsBotInSameGuildAsPlayer(Player* bot, Player* realPlayer);
+    bool HasRealPlayerOnlineInGuild(Player* bot);
+    bool IsBotInSameFactionAsPlayer(Player* bot, Player* realPlayer);
+    bool IsBotInSameZoneAsPlayer(Player* bot, Player* realPlayer);
+}
+
+inline std::string EscapeBraces(const std::string& input)
+{
+    std::string output;
+    output.reserve(input.size() * 2);
+    for (char c : input)
+    {
+        if (c == '{' || c == '}')
+            output += c;
+        output += c;
+    }
+    return output;
+}
+
+template<typename T>
+const T& getArgValue(const T& arg)
+{
+    return arg;
+}
+
+template<typename Char, typename T>
+const T& getArgValue(const fmt::detail::named_arg<Char, T>& arg)
+{
+    return arg.value;
+}
+
+template<typename T>
+std::string formatArg(const T& arg)
+{
+    if constexpr (fmt::detail::is_named_arg<std::decay_t<T>>::value)
+        return fmt::format("{}: {}", arg.name, getArgValue(arg));
+    else
+        return fmt::format("{}", arg);
+}
+
+template<typename... Args>
+std::string argsToString(const Args&... args)
+{
+    std::stringstream ss;
+    ((ss << formatArg(args) << ", "), ...);
+    std::string result = ss.str();
+    if (!result.empty())
+    {
+        result.pop_back();
+        result.pop_back();
+    }
+    return result;
+}
 
 // Safe formatting utility for the Ollama Chat module.
 // This will catch all fmt::format errors and log them.
@@ -15,8 +75,10 @@ inline std::string SafeFormat(const std::string& templ, Args&&... args) {
     try {
         return fmt::vformat(templ, fmt::make_format_args(args...));
     } catch (const fmt::format_error& e) {
-        LOG_ERROR("server.loading", "[Ollama Chat] Format error: {} | Template: {}", e.what(), templ);
-        return "[Format Error]";
+        std::string sanitized = EscapeBraces(templ);
+        LOG_ERROR("module.ollamachat", "[Ollama Chat] Format error: {} | Template: {} | Args: {}",
+                  e.what(), sanitized, argsToString(args...));
+        return "";
     }
 }
 

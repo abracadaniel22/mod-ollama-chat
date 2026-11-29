@@ -169,107 +169,116 @@ namespace
         // single biggest reason bots never seemed aware of anyone.
         // Grid search: only players actually near the bot, not every character
         // online on the realm.
-        std::list<Player*> found;
-        Acore::AnyPlayerInObjectRangeCheck playerCheck(bot, g_TopicPlayerRadius, false, true);
-        Acore::PlayerListSearcher<Acore::AnyPlayerInObjectRangeCheck> playerSearcher(bot, found, playerCheck);
-        Cell::VisitObjects(bot, playerSearcher, g_TopicPlayerRadius);
-
-        std::vector<Player*> nearby;
-        for (Player* other : found)
+        if (!g_EnvCommentNearbyPlayer.empty())
         {
-            if (!other || other == bot || !other->IsInWorld())
-                continue;
-            if (!bot->IsWithinLOSInMap(other))
-                continue;
-            nearby.push_back(other);
-        }
+            std::list<Player*> found;
+            Acore::AnyPlayerInObjectRangeCheck playerCheck(bot, g_TopicPlayerRadius, false, true);
+            Acore::PlayerListSearcher<Acore::AnyPlayerInObjectRangeCheck> playerSearcher(bot, found, playerCheck);
+            Cell::VisitObjects(bot, playerSearcher, g_TopicPlayerRadius);
 
-        if (!nearby.empty() && !g_EnvCommentNearbyPlayer.empty())
-        {
-            Player* subject = nearby[PickIndex(nearby.size())];
-            Add(out, TopicCategory::People, "nearby_player", g_EnvCommentNearbyPlayer,
-                SafeFormat(PickOne(g_EnvCommentNearbyPlayer),
-                           fmt::arg("player_name", subject->GetName()),
-                           fmt::arg("player_class", ClassName(subject)),
-                           fmt::arg("player_race", RaceName(subject)),
-                           fmt::arg("player_level", subject->GetLevel()),
-                           fmt::arg("player_state", DescribePlayerState(subject)),
-                           fmt::arg("level_gap",
-                                    int32(subject->GetLevel()) - int32(bot->GetLevel()))));
+            std::vector<Player*> nearby;
+            for (Player* other : found)
+            {
+                if (!other || other == bot || !other->IsInWorld())
+                    continue;
+                if (!bot->IsWithinLOSInMap(other))
+                    continue;
+                nearby.push_back(other);
+            }
+
+            if (!nearby.empty())
+            {
+                Player* subject = nearby[PickIndex(nearby.size())];
+                Add(out, TopicCategory::People, "nearby_player", g_EnvCommentNearbyPlayer,
+                    SafeFormat(PickOne(g_EnvCommentNearbyPlayer),
+                               fmt::arg("player_name", subject->GetName()),
+                               fmt::arg("player_class", ClassName(subject)),
+                               fmt::arg("player_race", RaceName(subject)),
+                               fmt::arg("player_level", subject->GetLevel()),
+                               fmt::arg("player_state", DescribePlayerState(subject)),
+                               fmt::arg("level_gap",
+                                        int32(subject->GetLevel()) - int32(bot->GetLevel()))));
+            }
         }
 
         // Group members by name and what they are doing.
-        if (Group* group = bot->GetGroup())
+        if (!g_EnvCommentGroupMember.empty() || !g_EnvCommentGroupNeed.empty())
         {
-            std::vector<Player*> members;
-            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Group* group = bot->GetGroup())
             {
-                Player* member = ref->GetSource();
-                if (member && member != bot && member->IsInWorld())
-                    members.push_back(member);
-            }
+                std::vector<Player*> members;
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                {
+                    Player* member = ref->GetSource();
+                    if (member && member != bot && member->IsInWorld())
+                        members.push_back(member);
+                }
 
-            if (!members.empty() && !g_EnvCommentGroupMember.empty())
-            {
-                Player* m = members[PickIndex(members.size())];
-                Add(out, TopicCategory::People, "group_member", g_EnvCommentGroupMember,
-                    SafeFormat(PickOne(g_EnvCommentGroupMember),
-                               fmt::arg("member_name", m->GetName()),
-                               fmt::arg("member_class", ClassName(m)),
-                               fmt::arg("member_state", DescribePlayerState(m)),
-                               fmt::arg("member_level", m->GetLevel())));
-            }
+                if (!members.empty() && !g_EnvCommentGroupMember.empty())
+                {
+                    Player* m = members[PickIndex(members.size())];
+                    Add(out, TopicCategory::People, "group_member", g_EnvCommentGroupMember,
+                        SafeFormat(PickOne(g_EnvCommentGroupMember),
+                                   fmt::arg("member_name", m->GetName()),
+                                   fmt::arg("member_class", ClassName(m)),
+                                   fmt::arg("member_state", DescribePlayerState(m)),
+                                   fmt::arg("member_level", m->GetLevel())));
+                }
 
-            // Somebody in the group needs something.
-            for (Player* m : members)
-            {
-                std::string need;
-                if (m->GetHealthPct() < 35.0f)
-                    need = "badly hurt and needs healing";
-                else if (m->getPowerType() == POWER_MANA && m->GetMaxPower(POWER_MANA) > 0 &&
-                         (float(m->GetPower(POWER_MANA)) / float(m->GetMaxPower(POWER_MANA))) < 0.2f)
-                    need = "nearly out of mana";
-                else
-                    continue;
-
+                // Somebody in the group needs something.
                 if (!g_EnvCommentGroupNeed.empty())
                 {
-                    Add(out, TopicCategory::Activity, "group_need", g_EnvCommentGroupNeed,
-                        SafeFormat(PickOne(g_EnvCommentGroupNeed),
-                                   fmt::arg("member_name", m->GetName()),
-                                   fmt::arg("need", need)));
+                    for (Player* m : members)
+                    {
+                        std::string need;
+                        if (m->GetHealthPct() < 35.0f)
+                            need = "badly hurt and needs healing";
+                        else if (m->getPowerType() == POWER_MANA && m->GetMaxPower(POWER_MANA) > 0 &&
+                                 (float(m->GetPower(POWER_MANA)) / float(m->GetMaxPower(POWER_MANA))) < 0.2f)
+                            need = "nearly out of mana";
+                        else
+                            continue;
+
+                        Add(out, TopicCategory::Activity, "group_need", g_EnvCommentGroupNeed,
+                            SafeFormat(PickOne(g_EnvCommentGroupNeed),
+                                       fmt::arg("member_name", m->GetName()),
+                                       fmt::arg("need", need)));
+                        break;
+                    }
                 }
-                break;
             }
         }
 
         // A guildmate who is online right now.
-        if (Guild* guild = bot->GetGuild())
+        if (!g_EnvCommentGuildMemberOnline.empty())
         {
-            // Real players only, from the tick's snapshot -- a guildmate who is
-            // an actual person is the more interesting thing to mention anyway.
-            std::vector<Player*> guildies;
-            for (Player* other : world.realPlayers)
-                if (other && other != bot && other->GetGuildId() == guild->GetId())
-                    guildies.push_back(other);
-
-            if (!guildies.empty() && !g_EnvCommentGuildMemberOnline.empty())
+            if (Guild* guild = bot->GetGuild())
             {
-                Player* g = guildies[PickIndex(guildies.size())];
-                Add(out, TopicCategory::People, "guild_online", g_EnvCommentGuildMemberOnline,
-                    SafeFormat(PickOne(g_EnvCommentGuildMemberOnline),
-                               fmt::arg("member_name", g->GetName()),
-                               fmt::arg("member_class", ClassName(g)),
-                               fmt::arg("member_level", g->GetLevel())));
+                // Real players only, from the tick's snapshot -- a guildmate who is
+                // an actual person is the more interesting thing to mention anyway.
+                std::vector<Player*> guildies;
+                for (Player* other : world.realPlayers)
+                    if (other && other != bot && other->GetGuildId() == guild->GetId())
+                        guildies.push_back(other);
+
+                if (!guildies.empty())
+                {
+                    Player* g = guildies[PickIndex(guildies.size())];
+                    Add(out, TopicCategory::People, "guild_online", g_EnvCommentGuildMemberOnline,
+                        SafeFormat(PickOne(g_EnvCommentGuildMemberOnline),
+                                   fmt::arg("member_name", g->GetName()),
+                                   fmt::arg("member_class", ClassName(g)),
+                                   fmt::arg("member_level", g->GetLevel())));
+                }
             }
         }
 
         // Something this bot actually witnessed.
+        if (!g_EnvCommentRecentEvent.empty())
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_state.find(bot->GetGUID().GetRawValue());
-            if (it != g_state.end() && !it->second.memory.empty() &&
-                !g_EnvCommentRecentEvent.empty())
+            if (it != g_state.end() && !it->second.memory.empty())
             {
                 const WitnessedEvent& ev =
                     it->second.memory[PickIndex(it->second.memory.size())];
@@ -285,106 +294,121 @@ namespace
     {
         const float radius = g_SayDistance > 0.0f ? g_SayDistance : 30.0f;
 
-        std::list<Creature*> creatures;
-        NearbyCreatureCheck check(bot, radius);
-        Acore::CreatureListSearcher<NearbyCreatureCheck> searcher(bot, creatures, check);
-        Cell::VisitObjects(bot, searcher, radius);
+        const bool needCreatureSearch =
+            !g_EnvCommentCreature.empty() || !g_EnvCommentCorpse.empty() ||
+            !g_EnvCommentDanger.empty()   || !g_EnvCommentNamedNpc.empty() ||
+            !g_EnvCommentVendor.empty()   || !g_EnvCommentQuestgiver.empty();
 
-        Creature* interesting = nullptr;
-        Creature* namedNpc    = nullptr;
-        int bestScore = -1;
-
-        for (Creature* c : creatures)
+        if (needCreatureSearch)
         {
-            if (!c || c->IsPet() || c->IsTotem() || c->GetName().empty())
-                continue;
+            std::list<Creature*> creatures;
+            NearbyCreatureCheck check(bot, radius);
+            Acore::CreatureListSearcher<NearbyCreatureCheck> searcher(bot, creatures, check);
+            Cell::VisitObjects(bot, searcher, radius);
 
-            // NPCs with a role are worth naming specifically.
-            if (!namedNpc && (c->IsVendor() || c->IsQuestGiver() ||
-                              c->IsInnkeeper() || c->IsTrainer()))
-                namedNpc = c;
+            Creature* interesting = nullptr;
+            Creature* namedNpc    = nullptr;
+            int bestScore = -1;
 
-            // Rank the rest so we mention the elite rather than the squirrel.
-            // The old code took whatever the searcher landed on first.
-            if (c->GetCreatureType() == CREATURE_TYPE_CRITTER)
-                continue;
-
-            int score = 0;
-            if (c->isWorldBoss())                        score += 100;
-            else if (c->isElite())                       score += 40;
-            if (c->IsHostileTo(bot))                     score += 20;
-            if (int32(c->GetLevel()) >= int32(bot->GetLevel()))
-                score += 10 + std::min<int32>(20, int32(c->GetLevel()) - int32(bot->GetLevel()));
-            if (c->isDead())                             score += 5;
-
-            if (score > bestScore)
+            for (Creature* c : creatures)
             {
-                bestScore   = score;
-                interesting = c;
+                if (!c || c->IsPet() || c->IsTotem() || c->GetName().empty())
+                    continue;
+
+                // NPCs with a role are worth naming specifically.
+                if (!namedNpc && (c->IsVendor() || c->IsQuestGiver() ||
+                                  c->IsInnkeeper() || c->IsTrainer()))
+                    namedNpc = c;
+
+                // Rank the rest so we mention the elite rather than the squirrel.
+                // The old code took whatever the searcher landed on first.
+                if (c->GetCreatureType() == CREATURE_TYPE_CRITTER)
+                    continue;
+
+                int score = 0;
+                if (c->isWorldBoss())                        score += 100;
+                else if (c->isElite())                       score += 40;
+                if (c->IsHostileTo(bot))                     score += 20;
+                if (int32(c->GetLevel()) >= int32(bot->GetLevel()))
+                    score += 10 + std::min<int32>(20, int32(c->GetLevel()) - int32(bot->GetLevel()));
+                if (c->isDead())                             score += 5;
+
+                if (score > bestScore)
+                {
+                    bestScore   = score;
+                    interesting = c;
+                }
             }
-        }
 
-        if (interesting && !g_EnvCommentCreature.empty())
-        {
-            const char* key = interesting->isDead() ? "corpse" : "creature";
-            const std::vector<std::string>& list =
-                (interesting->isDead() && !g_EnvCommentCorpse.empty())
-                    ? g_EnvCommentCorpse : g_EnvCommentCreature;
-
-            Add(out, TopicCategory::World, key, list,
-                SafeFormat(PickOne(list),
-                           fmt::arg("creature_name", interesting->GetName()),
-                           fmt::arg("creature_level", interesting->GetLevel()),
-                           fmt::arg("level_delta",
-                                    int32(interesting->GetLevel()) - int32(bot->GetLevel()))));
-
-            // A meaningfully stronger enemy nearby is worth its own remark.
-            if (!interesting->isDead() && interesting->IsHostileTo(bot) &&
-                int32(interesting->GetLevel()) >= int32(bot->GetLevel()) + 3 &&
-                !g_EnvCommentDanger.empty())
+            if (interesting)
             {
-                Add(out, TopicCategory::Activity, "danger", g_EnvCommentDanger,
-                    SafeFormat(PickOne(g_EnvCommentDanger),
-                               fmt::arg("creature_name", interesting->GetName()),
-                               fmt::arg("level_delta",
-                                        int32(interesting->GetLevel()) - int32(bot->GetLevel()))));
+                const bool isCorpse = interesting->isDead();
+                const std::vector<std::string>& list =
+                    (isCorpse && !g_EnvCommentCorpse.empty())
+                        ? g_EnvCommentCorpse : g_EnvCommentCreature;
+
+                if (!list.empty())
+                {
+                    const char* key = isCorpse ? "corpse" : "creature";
+                    Add(out, TopicCategory::World, key, list,
+                        SafeFormat(PickOne(list),
+                                   fmt::arg("creature_name", interesting->GetName()),
+                                   fmt::arg("creature_level", interesting->GetLevel()),
+                                   fmt::arg("level_delta",
+                                            int32(interesting->GetLevel()) - int32(bot->GetLevel()))));
+                }
+
+                // A meaningfully stronger enemy nearby is worth its own remark.
+                if (!isCorpse && interesting->IsHostileTo(bot) &&
+                    int32(interesting->GetLevel()) >= int32(bot->GetLevel()) + 3 &&
+                    !g_EnvCommentDanger.empty())
+                {
+                    Add(out, TopicCategory::Activity, "danger", g_EnvCommentDanger,
+                        SafeFormat(PickOne(g_EnvCommentDanger),
+                                   fmt::arg("creature_name", interesting->GetName()),
+                                   fmt::arg("level_delta",
+                                            int32(interesting->GetLevel()) - int32(bot->GetLevel()))));
+                }
             }
-        }
 
-        if (namedNpc)
-        {
-            std::string role = "someone";
-            if (namedNpc->IsInnkeeper())       role = "innkeeper";
-            else if (namedNpc->IsVendor())     role = "merchant";
-            else if (namedNpc->IsQuestGiver()) role = "quest giver";
-            else if (namedNpc->IsTrainer())    role = "trainer";
-
-            if (!g_EnvCommentNamedNpc.empty())
-                Add(out, TopicCategory::World, "named_npc", g_EnvCommentNamedNpc,
-                    SafeFormat(PickOne(g_EnvCommentNamedNpc),
-                               fmt::arg("npc_name", namedNpc->GetName()),
-                               fmt::arg("npc_role", role)));
-
-            // The pre-existing vendor and questgiver pools stay wired up.
-            if (namedNpc->IsVendor() && !g_EnvCommentVendor.empty())
-                Add(out, TopicCategory::World, "vendor", g_EnvCommentVendor,
-                    SafeFormat(PickOne(g_EnvCommentVendor),
-                               fmt::arg("vendor_name", namedNpc->GetName())));
-
-            if (namedNpc->IsQuestGiver() && !g_EnvCommentQuestgiver.empty())
+            if (namedNpc)
             {
-                const auto bounds = sObjectMgr->GetCreatureQuestRelationBounds(namedNpc->GetEntry());
-                const uint32 questCount =
-                    static_cast<uint32>(std::distance(bounds.first, bounds.second));
+                if (!g_EnvCommentNamedNpc.empty())
+                {
+                    std::string role = "someone";
+                    if (namedNpc->IsInnkeeper())       role = "innkeeper";
+                    else if (namedNpc->IsVendor())     role = "merchant";
+                    else if (namedNpc->IsQuestGiver()) role = "quest giver";
+                    else if (namedNpc->IsTrainer())    role = "trainer";
 
-                Add(out, TopicCategory::World, "questgiver", g_EnvCommentQuestgiver,
-                    SafeFormat(PickOne(g_EnvCommentQuestgiver),
-                               fmt::arg("questgiver_name", namedNpc->GetName()),
-                               fmt::arg("quest_count", questCount)));
+                    Add(out, TopicCategory::World, "named_npc", g_EnvCommentNamedNpc,
+                        SafeFormat(PickOne(g_EnvCommentNamedNpc),
+                                   fmt::arg("npc_name", namedNpc->GetName()),
+                                   fmt::arg("npc_role", role)));
+                }
+
+                // The pre-existing vendor and questgiver pools stay wired up.
+                if (namedNpc->IsVendor() && !g_EnvCommentVendor.empty())
+                    Add(out, TopicCategory::World, "vendor", g_EnvCommentVendor,
+                        SafeFormat(PickOne(g_EnvCommentVendor),
+                                   fmt::arg("vendor_name", namedNpc->GetName())));
+
+                if (namedNpc->IsQuestGiver() && !g_EnvCommentQuestgiver.empty())
+                {
+                    const auto bounds = sObjectMgr->GetCreatureQuestRelationBounds(namedNpc->GetEntry());
+                    const uint32 questCount =
+                        static_cast<uint32>(std::distance(bounds.first, bounds.second));
+
+                    Add(out, TopicCategory::World, "questgiver", g_EnvCommentQuestgiver,
+                        SafeFormat(PickOne(g_EnvCommentQuestgiver),
+                                   fmt::arg("questgiver_name", namedNpc->GetName()),
+                                   fmt::arg("quest_count", questCount)));
+                }
             }
         }
 
         // Gameobjects.
+        if (!g_EnvCommentGameObject.empty())
         {
             std::list<GameObject*> objects;
             Acore::GameObjectInRangeCheck goCheck(bot->GetPositionX(), bot->GetPositionY(),
@@ -397,7 +421,7 @@ namespace
                 if (go && !go->GetName().empty())
                     named.push_back(go);
 
-            if (!named.empty() && !g_EnvCommentGameObject.empty())
+            if (!named.empty())
             {
                 GameObject* go = named[PickIndex(named.size())];
                 Add(out, TopicCategory::World, "gameobject", g_EnvCommentGameObject,
@@ -434,7 +458,7 @@ namespace
                            fmt::arg("time_of_day", TimeOfDayText())));
         }
 
-        if (bot->GetMap() && bot->GetMap()->IsDungeon() && !g_EnvCommentDungeon.empty())
+        if (!g_EnvCommentDungeon.empty() && bot->GetMap() && bot->GetMap()->IsDungeon())
         {
             Add(out, TopicCategory::World, "dungeon", g_EnvCommentDungeon,
                 SafeFormat(PickOne(g_EnvCommentDungeon),
@@ -445,48 +469,54 @@ namespace
     void GatherActivity(Player* bot, std::vector<Candidate>& out)
     {
         // What they are actually trying to do right now.
-        std::vector<std::pair<std::string, std::string>> active;   // title, objective
-
-        for (auto const& qs : bot->getQuestStatusMap())
+        if (!g_EnvCommentQuestObjective.empty() || !g_EnvCommentUnfinishedQuest.empty())
         {
-            if (qs.second.Status != QUEST_STATUS_INCOMPLETE)
-                continue;
+            std::vector<std::pair<std::string, std::string>> active;   // title, objective
 
-            Quest const* quest = sObjectMgr->GetQuestTemplate(qs.first);
-            if (!quest)
-                continue;
-
-            std::string objective;
-            for (uint32 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+            for (auto const& qs : bot->getQuestStatusMap())
             {
-                if (!quest->ObjectiveText[i].empty())
+                if (qs.second.Status != QUEST_STATUS_INCOMPLETE)
+                    continue;
+
+                Quest const* quest = sObjectMgr->GetQuestTemplate(qs.first);
+                if (!quest)
+                    continue;
+
+                std::string objective;
+                if (!g_EnvCommentQuestObjective.empty())
                 {
-                    objective = quest->ObjectiveText[i];
-                    break;
+                    for (uint32 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+                    {
+                        if (!quest->ObjectiveText[i].empty())
+                        {
+                            objective = quest->ObjectiveText[i];
+                            break;
+                        }
+                    }
+                    if (objective.empty())
+                        objective = quest->GetDetails().empty() ? "finish what you started"
+                                                                : "see it through";
                 }
+
+                active.emplace_back(quest->GetTitle(), objective);
             }
-            if (objective.empty())
-                objective = quest->GetDetails().empty() ? "finish what you started"
-                                                        : "see it through";
 
-            active.emplace_back(quest->GetTitle(), objective);
-        }
+            if (!active.empty())
+            {
+                const auto& q = active[PickIndex(active.size())];
 
-        if (!active.empty())
-        {
-            const auto& q = active[PickIndex(active.size())];
+                if (!g_EnvCommentQuestObjective.empty())
+                    Add(out, TopicCategory::Activity, "quest_objective", g_EnvCommentQuestObjective,
+                        SafeFormat(PickOne(g_EnvCommentQuestObjective),
+                                   fmt::arg("quest_name", q.first),
+                                   fmt::arg("objective", q.second)));
 
-            if (!g_EnvCommentQuestObjective.empty())
-                Add(out, TopicCategory::Activity, "quest_objective", g_EnvCommentQuestObjective,
-                    SafeFormat(PickOne(g_EnvCommentQuestObjective),
-                               fmt::arg("quest_name", q.first),
-                               fmt::arg("objective", q.second)));
-
-            // Pre-existing pool, kept wired up.
-            if (!g_EnvCommentUnfinishedQuest.empty())
-                Add(out, TopicCategory::Activity, "unfinished_quest", g_EnvCommentUnfinishedQuest,
-                    SafeFormat(PickOne(g_EnvCommentUnfinishedQuest),
-                               fmt::arg("quest_name", q.first)));
+                // Pre-existing pool, kept wired up.
+                if (!g_EnvCommentUnfinishedQuest.empty())
+                    Add(out, TopicCategory::Activity, "unfinished_quest", g_EnvCommentUnfinishedQuest,
+                        SafeFormat(PickOne(g_EnvCommentUnfinishedQuest),
+                                   fmt::arg("quest_name", q.first)));
+            }
         }
 
         // Where the bot could go questing next.
@@ -507,13 +537,14 @@ namespace
     void GatherSelf(Player* bot, std::vector<Candidate>& out)
     {
         // Equipped item.
+        if (!g_EnvCommentEquippedItem.empty())
         {
             std::vector<Item*> equipped;
             for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
                 if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                     equipped.push_back(item);
 
-            if (!equipped.empty() && !g_EnvCommentEquippedItem.empty())
+            if (!equipped.empty())
             {
                 Item* item = equipped[PickIndex(equipped.size())];
                 if (item->GetTemplate())
@@ -558,6 +589,7 @@ namespace
         // Something in the bags, and the sales pitch for it. These pools exist
         // in every shipped config, so they stay wired up rather than becoming
         // dead settings.
+        if (!g_EnvCommentBagItem.empty() || !g_EnvCommentBagItemSell.empty())
         {
             std::vector<Item*> bagItems;
             for (uint8 i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
@@ -620,14 +652,15 @@ namespace
             out.push_back({ TopicCategory::Guild, key, std::move(text), true });
         };
 
-        if (!guild->GetMOTD().empty())
+        if (!g_GuildEnvCommentGuildMOTD.empty() && !guild->GetMOTD().empty())
             addGuild("guild_motd", g_GuildEnvCommentGuildMOTD,
                      SafeFormat(PickOne(g_GuildEnvCommentGuildMOTD),
                                 fmt::arg("guild_motd", guild->GetMOTD())));
 
-        addGuild("guild_bank", g_GuildEnvCommentGuildBank,
-                 SafeFormat(PickOne(g_GuildEnvCommentGuildBank),
-                            fmt::arg("bank_gold", guild->GetTotalBankMoney() / 10000)));
+        if (!g_GuildEnvCommentGuildBank.empty())
+            addGuild("guild_bank", g_GuildEnvCommentGuildBank,
+                     SafeFormat(PickOne(g_GuildEnvCommentGuildBank),
+                                fmt::arg("bank_gold", guild->GetTotalBankMoney() / 10000)));
 
         addGuild("guild_raid",      g_GuildEnvCommentGuildRaid,      PickOne(g_GuildEnvCommentGuildRaid));
         addGuild("guild_endgame",   g_GuildEnvCommentGuildEndgame,   PickOne(g_GuildEnvCommentGuildEndgame));

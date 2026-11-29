@@ -12,6 +12,7 @@
 #include <chrono>
 #include <nlohmann/json.hpp>
 #include <mutex>
+#include <regex>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -37,6 +38,40 @@ namespace
     std::atomic<bool> g_samplingLogged{ false };
     std::atomic<bool> g_authFailureLogged{ false };
     std::atomic<bool> g_rateLimitLogged{ false };
+
+    std::string ReplaceLinksWithText(const std::string& input)
+    {
+        try
+        {
+            // |c<color>|H<type:data>|h[visible text]|h|r
+            static const std::regex wowLinkRegex(R"(\|c[0-9a-fA-F]{8}\|H[^|]+\|h\[([^\]]+)\]\|h\|r)");
+
+            std::string result;
+            std::sregex_iterator begin(input.begin(), input.end(), wowLinkRegex), end;
+            std::size_t lastPos = 0;
+
+            for (auto it = begin; it != end; ++it)
+            {
+                const std::smatch& match = *it;
+
+                result.append(input.substr(lastPos, match.position() - lastPos));
+                result.append(match[1].str());
+                lastPos = match.position() + match.length();
+            }
+            result.append(input.substr(lastPos));
+            return result;
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERROR("module.ollamachat", "[Ollama Chat] Error removing links from message: {}", e.what());
+            return input;
+        }
+        catch (...)
+        {
+            LOG_ERROR("module.ollamachat", "[Ollama Chat] Unknown error removing links from message");
+            return input;
+        }
+    }
 
     // 429 is the universal "slow down"; 503 is a busy upstream; 529 is
     // Anthropic's "overloaded". All are worth one short wait and a retry.
@@ -624,15 +659,17 @@ OllamaHttpHeaders OllamaBuildRequestHeaders(const OllamaEndpointSettings& cfg)
     return headers;
 }
 
-OllamaApiResult QueryOllama(const std::string& prompt, OllamaRequestKind kind)
+OllamaApiResult QueryOllama(const std::string& originalPrompt, OllamaRequestKind kind)
 {
     OllamaApiResult result;
 
-    if (prompt.empty())
+    if (originalPrompt.empty())
     {
         result.error = "empty prompt";
         return result;
     }
+
+    const std::string prompt = ReplaceLinksWithText(originalPrompt);
 
     const OllamaEndpointSettings cfg = OllamaConfig_Snapshot();
 
