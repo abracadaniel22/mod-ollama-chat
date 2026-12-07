@@ -57,8 +57,7 @@ std::string GetBotPersonality(Player* bot)
     }
 
     // Otherwise, assign randomly from config (only from non-manual personalities)
-    uint32 newIdx = urand(0, g_PersonalityKeysRandomOnly.size() - 1);
-    std::string chosenPersonality = g_PersonalityKeysRandomOnly[newIdx];
+    std::string chosenPersonality = SelectPersonality();
     g_BotPersonalityList[botGuid] = chosenPersonality;
 
     // Save to database if schema supports string (recommend TEXT or VARCHAR column for personality)

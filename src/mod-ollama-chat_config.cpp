@@ -15,6 +15,7 @@
 #include <fmt/core.h>
 #include <sstream>
 #include <fstream>
+#include "Random.h"
 
 
 // --------------------------------------------
@@ -292,6 +293,7 @@ std::unordered_map<uint64_t, std::string> g_BotPersonalityList;
 std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 std::vector<std::string> g_PersonalityKeys;
 std::vector<std::string> g_PersonalityKeysRandomOnly;
+std::unordered_map<std::string, std::vector<std::string>> g_PersonalityKeysByFrequency;
 std::string g_DefaultPersonalityPrompt;
 
 // --------------------------------------------
@@ -1156,18 +1158,21 @@ void LoadPersonalityTemplatesFromDB()
     g_PersonalityKeys.clear();
     g_PersonalityKeysRandomOnly.clear();
 
-    QueryResult result = CharacterDatabase.Query("SELECT `key`, `prompt`, `manual_only` FROM `mod_ollama_chat_personality_templates`");
+    QueryResult result = CharacterDatabase.Query("SELECT `key`, `prompt`, `manual_only`, `frequency` FROM `mod_ollama_chat_personality_templates`");
     if (!result)
     {
         LOG_ERROR("module.ollamachat", "[Ollama Chat] No personality templates found in the database!");
         return;
     }
 
+    g_PersonalityKeysByFrequency.clear();
+
     do
     {
         std::string key = (*result)[0].Get<std::string>();
         std::string prompt = (*result)[1].Get<std::string>();
         bool manualOnly = (*result)[2].Get<bool>();
+        std::string frequency = (*result)[3].Get<std::string>();
         
         g_PersonalityPrompts[key] = prompt;
         g_PersonalityKeys.push_back(key);
@@ -1175,12 +1180,48 @@ void LoadPersonalityTemplatesFromDB()
         // Only add to random pool if not manual_only
         if (!manualOnly)
         {
+            g_PersonalityKeysByFrequency[frequency].push_back(key);
             g_PersonalityKeysRandomOnly.push_back(key);
         }
     } while (result->NextRow());
 
     LOG_INFO("module.ollamachat", "[Ollama Chat] Cached {} personalities ({} available for random assignment).", 
              g_PersonalityKeys.size(), g_PersonalityKeysRandomOnly.size());
+
+    for (const auto& [frequency, keys] : g_PersonalityKeysByFrequency)
+    {
+        if(g_DebugEnabled)
+        {
+            LOG_INFO("module.ollamachat", "[Ollama Chat] Frequency '{}': {} personalities", frequency, keys.size());
+        }
+    }
+}
+
+std::string SelectPersonality()
+{
+    uint32_t roll = urand(1, 100);
+
+    std::string chosenFrequency;
+    if (roll <= FREQUENCY_COMMON_PCT)
+        chosenFrequency = "common";
+    else if (roll <= FREQUENCY_COMMON_PCT + FREQUENCY_UNCOMMON_PCT)
+        chosenFrequency = "uncommon";
+    else
+        chosenFrequency = "rare";
+
+    auto frequencyIt = g_PersonalityKeysByFrequency.find(chosenFrequency);
+    if (frequencyIt == g_PersonalityKeysByFrequency.end() || frequencyIt->second.empty())
+    {
+        for (const auto& [frequency, keys] : g_PersonalityKeysByFrequency)
+        {
+            if (!keys.empty())
+                return keys[urand(0, static_cast<uint32>(keys.size() - 1))];
+        }
+        return "default";
+    }
+
+    auto& frequencyKeys = frequencyIt->second;
+    return frequencyKeys[urand(0, static_cast<uint32>(frequencyKeys.size() - 1))];
 }
 
 void LoadBotConversationHistoryFromDB()

@@ -130,7 +130,20 @@ extern std::unordered_map<uint64_t, std::string> g_BotPersonalityList;
 extern std::unordered_map<std::string, std::string> g_PersonalityPrompts;
 extern std::vector<std::string> g_PersonalityKeys;
 extern std::vector<std::string> g_PersonalityKeysRandomOnly; // Personalities that can be randomly assigned
+
+extern std::unordered_map<std::string, std::vector<std::string>> g_PersonalityKeysByFrequency; // frequency -> personality keys
+
 extern std::string g_DefaultPersonalityPrompt;
+
+// --------------------------------------------
+// Frequency of each personality group
+// --------------------------------------------
+inline constexpr uint32_t FREQUENCY_COMMON_PCT  = 70;
+inline constexpr uint32_t FREQUENCY_UNCOMMON_PCT = 25;
+inline constexpr uint32_t FREQUENCY_RARE_PCT    = 5;
+
+// Select a personality key using pure random frequency roll.
+std::string SelectPersonality();
 
 // --------------------------------------------
 // Chat History Templates and Toggles
